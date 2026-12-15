@@ -1,3 +1,10 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Original player copyright 2019 Florent37; see repository LICENSE.
+ * CSC additions copyright 2026 Calm Sky Companion.
+ * Modified by Calm Sky Companion, 15 December 2026:
+ * scoped Android playback authority and absolute expiry enforcement.
+ */
 package com.github.florent37.assets_audio_player
 
 import android.content.Context
@@ -31,6 +38,8 @@ class Player(
         private val notificationManager: NotificationManager,
         private val flutterAssets: FlutterPlugin.FlutterAssets
 ) {
+
+    init { CscPlaybackGuard.attach(id, context) { stop() } }
 
     companion object {
         const val VOLUME_WHEN_REDUCED = 0.3
@@ -133,10 +142,12 @@ class Player(
     }
 
     fun next() {
+        if (id == CscPlaybackGuard.PLAYER) return // No unrelated recording from lock-screen controls.
         this.onNext?.invoke()
     }
 
     fun prev() {
+        if (id == CscPlaybackGuard.PLAYER) return
         this.onPrev?.invoke()
     }
 
@@ -166,6 +177,10 @@ class Player(
              context: Context,
              drmConfiguration: Map<*, *>?
     ) {
+        val cscTicket = if (id == CscPlaybackGuard.PLAYER) CscPlaybackGuard.ticket(id, assetAudioPath) else -1L
+        if (id == CscPlaybackGuard.PLAYER && cscTicket < 0) {
+            result.error("CSC_AUTHORITY", "Playback authorisation required", null); return
+        }
         try {
             stop(pingListener = false)
         } catch (t: Throwable){
@@ -202,6 +217,11 @@ class Player(
                         )
                 )
 
+                if (!CscPlaybackGuard.publish(id, cscTicket, assetAudioPath)) {
+                    playerWithDuration.player.stop(); playerWithDuration.player.release()
+                    result.error("CSC_AUTHORITY", "Playback authorisation expired", null)
+                    return@launch
+                }
                 val durationMs = playerWithDuration.duration
                 mediaPlayer = playerWithDuration.player
 
@@ -243,6 +263,7 @@ class Player(
     }
 
     fun stop(pingListener: Boolean = true, removeNotification: Boolean = true) {
+        CscPlaybackGuard.paused(id)
         mediaPlayer?.apply {
             // Reset duration and position.
             // handler.removeCallbacks(updatePosition);
@@ -356,9 +377,11 @@ class Player(
     }
 
     private fun playerPlay() { //the play
+        if (!CscPlaybackGuard.allowed(id)) return
         if (isEnabledToPlayPause) { //can be disabled while recieving phone call
             mediaPlayer?.let { player ->
                 stopForward()
+                CscPlaybackGuard.started(id)
                 player.play()
                 _lastPositionMs = null
                 handler.post(updatePosition)
@@ -371,6 +394,7 @@ class Player(
     }
 
     fun pause() {
+        CscPlaybackGuard.paused(id)
         if (isEnabledToPlayPause) {
             mediaPlayer?.let {
                 it.pause()
@@ -388,6 +412,7 @@ class Player(
     }
 
     fun seek(milliseconds: Long) {
+        if (!CscPlaybackGuard.allowed(id)) return
         mediaPlayer?.apply {
             val to = max(milliseconds, 0L)
             seekTo(to)
