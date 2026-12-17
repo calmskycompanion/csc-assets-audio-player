@@ -1,3 +1,4 @@
+// CSC modification 17 December 2026: owner-gated lifecycle diagnostics only; upstream behaviour retained.
 package com.github.florent37.assets_audio_player
 
 import android.app.Activity
@@ -52,7 +53,8 @@ class AssetsAudioPlayerPlugin : FlutterPlugin, PluginRegistry.NewIntentListener,
     var assetsAudioPlayer: AssetsAudioPlayer? = null
 
     override fun onAttachedToEngine(@NonNull flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
-        if(instance != null)return // bug fix
+        CscPlaybackDiagnostics.record(CscPlaybackDiagnostics.Event.engine_attach)
+        if(instance != null){ CscPlaybackDiagnostics.record(CscPlaybackDiagnostics.Event.engine_attach_ignored); return } // existing guard
         instance = this
         notificationChannel = MethodChannel(flutterPluginBinding.binaryMessenger, "assets_audio_player_notification")
         assetsAudioPlayer = AssetsAudioPlayer(
@@ -64,6 +66,7 @@ class AssetsAudioPlayerPlugin : FlutterPlugin, PluginRegistry.NewIntentListener,
     }
 
     override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
+        CscPlaybackDiagnostics.record(CscPlaybackDiagnostics.Event.engine_detach)
         assetsAudioPlayer?.unregister()
         instance = null
     }
@@ -159,6 +162,7 @@ class AssetsAudioPlayer(
     }
 
     fun unregister() {
+        CscPlaybackDiagnostics.record(CscPlaybackDiagnostics.Event.engine_unregister)
         stopWhenCall.stop()
         notificationManager.hideNotificationService(definitively = true)
         stopWhenCall.unregister(stopWhenCallListener)

@@ -263,6 +263,7 @@ class Player(
     }
 
     fun stop(pingListener: Boolean = true, removeNotification: Boolean = true) {
+        if(id == CscPlaybackGuard.PLAYER) CscPlaybackDiagnostics.record(CscPlaybackDiagnostics.Event.stop_player)
         CscPlaybackGuard.paused(id)
         mediaPlayer?.apply {
             // Reset duration and position.

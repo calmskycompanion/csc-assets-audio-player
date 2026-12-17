@@ -81,10 +81,16 @@ public final class CscPlaybackGuard {
     if(!PLAYER.equals(id))return;playing=false;if(wake!=null&&wake.isHeld())wake.release();
   }
   public static synchronized void revoke() {
+    if(uid!=null)CscPlaybackDiagnostics.record(CscPlaybackDiagnostics.Event.stop_guard_revoke);
     boolean had=uid!=null;uid=null;proof=null;content=null;version=null;source=null;until=0;boot=-1;
     sequence++;playing=false;handler.removeCallbacks(expiry);
     if(wake!=null&&wake.isHeld())wake.release();
     if(had&&stop!=null)stop.run();
+  }
+  // Diagnostic observation MUST NOT call allowed(): that method enforces expiry.
+  public static synchronized boolean[] diagnosticState(String authenticatedOwner) {
+    boolean valid=uid!=null&&boot>=0&&boot==bootNow()&&SystemClock.elapsedRealtime()<until;
+    return new boolean[]{valid,authenticatedOwner!=null&&authenticatedOwner.equals(uid)};
   }
   private static synchronized void schedule() {
     handler.removeCallbacks(expiry);
