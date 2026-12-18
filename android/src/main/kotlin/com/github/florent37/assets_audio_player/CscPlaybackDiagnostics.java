@@ -16,12 +16,14 @@ public final class CscPlaybackDiagnostics {
  private static final long RETENTION=72L*60*60*1000;
  private static final int CAPACITY=64, MAGIC=0x43534331;
  private static File file; private static BooleanSupplier eligible=()->false;
+ private static boolean failed=false;
+ public static synchronized boolean storageFailed(){return failed;}
  private static boolean enabled=false;
  private CscPlaybackDiagnostics() {}
  public static synchronized void bind(File target, BooleanSupplier owner) {file=target;eligible=owner;}
  private static boolean allowed(){try{return enabled&&eligible.getAsBoolean();}catch(Throwable e){return false;}}
  public static synchronized void enable(boolean requested){enabled=requested;if(!allowed())clear();}
- public static synchronized void clear(){enabled=false;try{if(file!=null)new AtomicFile(file).delete();}catch(Exception ignored){}}
+ public static synchronized void clear(){enabled=false;failed=false;try{if(file!=null)new AtomicFile(file).delete();}catch(Exception ignored){failed=true;}}
  private static List<Map<String,Object>> read(long now) throws IOException {
   List<Map<String,Object>> rows=new ArrayList<>();if(file==null||(!file.isFile()&&!new File(file.getPath()+".bak").isFile()))return rows;
   if(file.length()>16384)throw new IOException();
@@ -35,19 +37,19 @@ public final class CscPlaybackDiagnostics {
  public static synchronized void record(Event event){
   if(!allowed()){clear();return;}if(file==null)return;
   try {long now=System.currentTimeMillis();List<Map<String,Object>> rows;
-   try{rows=read(now);}catch(IOException corrupt){rows=new ArrayList<>();}
+   try{rows=read(now);}catch(IOException corrupt){failed=true;rows=new ArrayList<>();}
    Map<String,Object> row=new HashMap<>();row.put("time",now);row.put("event","native."+event.name());rows.add(row);
    while(rows.size()>CAPACITY)rows.remove(0);
    file.getParentFile().mkdirs();AtomicFile atomic=new AtomicFile(file);FileOutputStream raw=null;
    try {raw=atomic.startWrite();DataOutputStream out=new DataOutputStream(raw);
     out.writeInt(MAGIC);out.writeInt(rows.size());for(Map<String,Object> r:rows){out.writeLong((Long)r.get("time"));out.writeInt(Event.valueOf(((String)r.get("event")).substring(7)).ordinal());}out.flush();
     if(!allowed()){atomic.failWrite(raw);clear();return;}atomic.finishWrite(raw);
-   }catch(Exception failure){if(raw!=null)atomic.failWrite(raw);}
-  }catch(Exception ignored){}
+   }catch(Exception failure){failed=true;if(raw!=null)atomic.failWrite(raw);}
+  }catch(Exception ignored){failed=true;}
  }
  public static synchronized List<Map<String,Object>> drain(){
   if(!allowed()){clear();return Collections.emptyList();}
   try {List<Map<String,Object>> rows=read(System.currentTimeMillis());if(!allowed()){clear();return Collections.emptyList();}new AtomicFile(file).delete();return rows;}
-  catch(Exception ignored){return Collections.emptyList();}
+  catch(Exception ignored){failed=true;return Collections.emptyList();}
  }
 }
